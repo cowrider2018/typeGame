@@ -4,9 +4,13 @@
  */
 import { Sfx } from "./audio/sfx.ts";
 import {
+  applyTheme,
+  COLORS,
+  currentThemeId,
   HEIGHT,
   MAX_HP,
   SCORE_PER_CHAR,
+  THEME_KEY,
   WIDTH,
   Z_DANGER,
 } from "./config.ts";
@@ -23,13 +27,18 @@ import { ParticleSystem } from "./entities/particle.ts";
 import { Camera } from "./systems/camera.ts";
 import { currentSpeed, Spawner } from "./systems/spawner.ts";
 import { normalizeKey, processKey } from "./systems/typing.ts";
+import { feedCommand } from "./systems/command.ts";
 import {
   drawDamageVignette,
   drawGameOver,
   drawHud,
+  drawSettings,
   drawTitle,
 } from "./ui/hud.ts";
+import { isThemeId, THEME_ORDER, THEMES } from "./themes.ts";
 import { GameState, WordState, type WordEntity } from "./types.ts";
+
+const COMMANDS = ["setting"];
 
 const DESTROY_DUR = 0.45;
 const MISS_DUR = 0.35;
@@ -69,10 +78,24 @@ export class Game {
   private isNewBest = false;
   private lastT = 0;
 
+  // 設定選單
+  private cmdBuffer = ""; // TITLE/GAMEOVER 偵測 "setting" 的滾動緩衝
+  private settingIndex = 0; // 目前選取的主題索引（THEME_ORDER）
+  private settingReturn: GameState = GameState.TITLE; // 關閉設定後返回的畫面
+
   constructor(canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext("2d")!;
     this.highScore = Number(localStorage.getItem(HS_KEY) ?? 0) || 0;
+    const savedTheme = localStorage.getItem(THEME_KEY);
+    if (isThemeId(savedTheme)) applyTheme(savedTheme);
+    this.syncBg();
     window.addEventListener("keydown", (e) => this.onKey(e));
+  }
+
+  /** 將背景色同步到 body / canvas（letterbox 區域）。 */
+  private syncBg(): void {
+    document.body.style.background = COLORS.bg;
+    this.ctx.canvas.style.background = COLORS.bg;
   }
 
   start(): void {
@@ -108,23 +131,89 @@ export class Game {
 
   // ── 輸入 ──
   private onKey(e: KeyboardEvent): void {
-    if (this.state === GameState.TITLE) {
-      this.sfx.resume();
+    this.sfx.resume();
+    switch (this.state) {
+      case GameState.TITLE:
+      case GameState.GAMEOVER:
+        this.handleMenuKey(e, this.state);
+        return;
+      case GameState.SETTINGS:
+        this.handleSettingsKey(e);
+        return;
+      case GameState.PLAYING:
+        this.handlePlayKey(e);
+        return;
+    }
+  }
+
+  /** TITLE / GAMEOVER：Enter/Space 開始；輸入 "setting" 進設定。 */
+  private handleMenuKey(e: KeyboardEvent, screen: GameState): void {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      this.cmdBuffer = "";
       this.beginRun();
       return;
     }
-    if (this.state === GameState.GAMEOVER) {
-      if (e.key === "Enter" || e.key === " ") {
-        this.sfx.resume();
-        this.beginRun();
-      }
-      return;
-    }
+    const r = feedCommand(this.cmdBuffer, e.key, COMMANDS);
+    this.cmdBuffer = r.buffer;
+    if (r.matched === "setting") this.openSettings(screen);
+  }
 
-    // PLAYING
+  /** SETTINGS：方向鍵/WS 選擇並即時預覽，1-3 直選，Enter/Esc 套用並返回。 */
+  private handleSettingsKey(e: KeyboardEvent): void {
+    const n = THEME_ORDER.length;
+    switch (e.key) {
+      case "ArrowUp":
+      case "w":
+      case "W":
+        e.preventDefault();
+        this.selectTheme((this.settingIndex - 1 + n) % n);
+        break;
+      case "ArrowDown":
+      case "s":
+      case "S":
+        e.preventDefault();
+        this.selectTheme((this.settingIndex + 1) % n);
+        break;
+      case "Enter":
+      case " ":
+      case "Escape":
+      case "Backspace":
+        e.preventDefault();
+        this.closeSettings();
+        break;
+      default:
+        if (/^[1-9]$/.test(e.key)) {
+          const i = Number(e.key) - 1;
+          if (i < n) this.selectTheme(i);
+        }
+    }
+  }
+
+  private openSettings(from: GameState): void {
+    this.cmdBuffer = "";
+    this.settingReturn = from;
+    const i = THEME_ORDER.indexOf(currentThemeId);
+    this.settingIndex = i < 0 ? 0 : i;
+    this.state = GameState.SETTINGS;
+  }
+
+  private selectTheme(i: number): void {
+    this.settingIndex = i;
+    applyTheme(THEME_ORDER[i]); // sky 漸層依 themeVersion 自動重建
+    this.syncBg();
+    this.sfx.typeHit(0);
+  }
+
+  private closeSettings(): void {
+    localStorage.setItem(THEME_KEY, currentThemeId); // 主題已即時套用，持久化選擇
+    this.state = this.settingReturn;
+  }
+
+  /** PLAYING：首字鎖定打字。 */
+  private handlePlayKey(e: KeyboardEvent): void {
     const key = normalizeKey(e.key);
     if (key === null) return;
-    this.sfx.resume();
     if (this.stun > 0) return;
 
     const r = processKey(this.words, this.lockedId, key);
@@ -156,7 +245,7 @@ export class Game {
   private burstAt(w: WordEntity): void {
     const p = projectSprite(w.x3d, w.z3d, w.worldZ, this.amp);
     const f = fontPxForScale(p.scale);
-    this.particles.burst(p.screenX, p.screenY - f * 0.5, p.scale, "#00ffcc");
+    this.particles.burst(p.screenX, p.screenY - f * 0.5, p.scale, COLORS.burst);
   }
 
   // ── 更新 ──
@@ -225,10 +314,10 @@ export class Game {
   // ── 渲染 ──
   private render(): void {
     const ctx = this.ctx;
-    ctx.fillStyle = "#05010f";
+    ctx.fillStyle = COLORS.bg;
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
-    drawSky(ctx, this.travel, this.amp);
+    drawSky(ctx, this.travel, this.amp, this.clock);
     this.floor.render(
       ctx,
       this.travel,
@@ -259,6 +348,13 @@ export class Game {
       drawTitle(ctx, this.highScore, this.clock);
     } else if (this.state === GameState.GAMEOVER) {
       drawGameOver(ctx, this.score, this.highScore, this.isNewBest, this.clock);
+    } else if (this.state === GameState.SETTINGS) {
+      drawSettings(
+        ctx,
+        THEME_ORDER.map((id) => THEMES[id]),
+        this.settingIndex,
+        this.clock,
+      );
     }
   }
 

@@ -34,6 +34,7 @@ export enum GameState {
   TITLE = "TITLE",
   PLAYING = "PLAYING",
   GAMEOVER = "GAMEOVER",
+  SETTINGS = "SETTINGS", // 主題設定選單（自 TITLE / GAMEOVER 進入）
 }
 
 /** 投影結果（螢幕座標 + 縮放係數）。 */
