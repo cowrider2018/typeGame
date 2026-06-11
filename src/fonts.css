@@ -1,0 +1,8 @@
+/* Anthropic Serif（使用者自備字體；Vite 會指紋化並改寫 url）。 */
+@font-face {
+  font-family: "Anthropic Serif";
+  src: url("./fonts/AnthropicSerif-Display-Light-Static.otf") format("opentype");
+  font-weight: 300;
+  font-style: normal;
+  font-display: block;
+}
