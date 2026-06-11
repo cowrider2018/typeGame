@@ -2,6 +2,7 @@
  * 集中所有可調參數。座標數學以固定邏輯解析度 1280x720 為基準，
  * canvas 再由 CSS/JS 等比縮放填滿視窗。
  */
+import { THEMES, type ThemeId } from "./themes.ts";
 
 export const WIDTH = 1280;
 export const HEIGHT = 720;
@@ -53,25 +54,31 @@ export const ERROR_STUN = 0.15; // 打錯後硬直秒數
 /** 地面離屏緩衝降採樣倍率（越小越省、色塊越粗）。 */
 export const FLOOR_BUF_SCALE = 0.5;
 
-/** 配色（電馭叛客霓虹）。 */
-export const COLORS = {
-  neon: "#00ffcc",
-  dim: "#7a7a8c",
-  locked: "#ff4fd8",
-  accent: "#ffd23f",
-  danger: "#ff2d55",
-  skyTop: [26, 5, 48] as RGB,
-  skyMid: [120, 24, 110] as RGB,
-  skyHorizon: [255, 110, 60] as RGB,
-  sun: "#ffd23f",
-  sunLow: "#ff4fd8",
-  roadNear: [40, 36, 58] as RGB,
-  roadFar: [18, 14, 30] as RGB,
-  grassA: [22, 50, 70] as RGB,
-  grassB: [14, 30, 48] as RGB,
-  rumbleA: [240, 240, 250] as RGB,
-  rumbleB: [230, 30, 70] as RGB,
-  fog: [10, 6, 24] as RGB, // 遠處霧化目標色
-};
-
 export type RGB = [number, number, number];
+
+/**
+ * 配色／字體／風格：以預設主題（neon）初始化的**可變**物件。
+ * applyTheme() 會就地改寫它們；渲染模組在繪製當下讀取，故換膚無需改 import。
+ */
+export const COLORS = { ...THEMES.neon.colors };
+export const FONTS = { ...THEMES.neon.fonts };
+export const STYLE = { ...THEMES.neon.style };
+
+/** 目前套用的主題 id。 */
+export let currentThemeId: ThemeId = "neon";
+
+/** 主題版本號：每次切換 +1，供有快取的渲染器（sky）偵測並重建。 */
+export let themeVersion = 0;
+
+/** localStorage 持久化鍵。 */
+export const THEME_KEY = "neon-type-racer.theme";
+
+/** 就地套用主題到 COLORS/FONTS/STYLE，並遞增 themeVersion。 */
+export function applyTheme(id: ThemeId): void {
+  const t = THEMES[id];
+  Object.assign(COLORS, t.colors);
+  Object.assign(FONTS, t.fonts);
+  Object.assign(STYLE, t.style);
+  currentThemeId = id;
+  themeVersion++;
+}
