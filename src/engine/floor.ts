@@ -11,6 +11,7 @@ import {
   HORIZON_Y,
   ROAD_HALF,
   RUMBLE,
+  STYLE,
   TILE,
   WIDTH,
   Z_FAR,
@@ -59,6 +60,8 @@ export class FloorRenderer {
     const gA = COLORS.grassA, gB = COLORS.grassB;
     const ruA = COLORS.rumbleA, ruB = COLORS.rumbleB;
     const fog = COLORS.fog;
+    const dash = COLORS.centerDash;
+    const grid = STYLE.floorGrid;
 
     for (let by = 0; by < BUF_H; by++) {
       const screenY = HORIZON_Y + by * INV_SCALE;
@@ -91,19 +94,22 @@ export class FloorRenderer {
             cr = c[0]; cg = c[1]; cb = c[2];
           } else if (alat < 0.12 && dashOn) {
             // 中央虛線
-            cr = 250; cg = 250; cb = 210;
+            cr = dash[0]; cg = dash[1]; cb = dash[2];
           } else {
             // 柏油（近→遠漸暗）
             cr = lerpCh(rN[0], rF[0], depth);
             cg = lerpCh(rN[1], rF[1], depth);
             cb = lerpCh(rN[2], rF[2], depth);
           }
-        } else {
-          // 路面外霓虹棋盤
+        } else if (grid) {
+          // 路面外棋盤格
           const tileX = Math.floor(lat / TILE);
           const checker = ((tileX + tileZ) & 1) === 0;
           const c: RGB = checker ? gA : gB;
           cr = c[0]; cg = c[1]; cb = c[2];
+        } else {
+          // 路面外純色（如 Claude 純米地面）
+          cr = gA[0]; cg = gA[1]; cb = gA[2];
         }
 
         // 霧化：遠處 lerp 到 fog 色

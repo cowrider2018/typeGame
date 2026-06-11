@@ -2,7 +2,7 @@
  * 精靈/文字層：將單字投影到地面、繪製障礙看板與打字進度。
  * 依 z3d 由遠到近排序（畫家演算法），確保近處正確遮擋遠處。
  */
-import { CENTER_X, COLORS, HEIGHT } from "../config.ts";
+import { CENTER_X, COLORS, FONTS, HEIGHT, STYLE } from "../config.ts";
 import { WordState, type WordEntity } from "../types.ts";
 import {
   fontPxForScale,
@@ -14,7 +14,7 @@ const MISS_DUR = 0.35;
 const SPAWN_FADE = 0.4;
 
 function fontStr(px: number): string {
-  return `700 ${px}px "Courier New", monospace`;
+  return `${FONTS.weight} ${px}px ${FONTS.word}`;
 }
 
 export function drawWords(
@@ -61,7 +61,6 @@ function drawOne(
   ctx.textBaseline = "alphabetic";
 
   const tw = ctx.measureText(w.text).width;
-  const charW = tw / w.text.length;
   const pad = fontPx * 0.45;
   const baseline = screenY - fontPx * 0.35;
   const left = screenX - tw / 2;
@@ -87,32 +86,45 @@ function drawOne(
   const plateW = tw + pad * 2;
   const plateH = fontPx + pad * 1.4;
   const border = errored ? COLORS.danger : locked ? COLORS.locked : COLORS.dim;
-  ctx.fillStyle = "rgba(6,4,20,0.82)";
+  ctx.fillStyle = COLORS.plateBg;
   ctx.strokeStyle = border;
-  ctx.lineWidth = Math.max(1.5, fontPx * 0.05);
+  ctx.lineWidth = Math.max(1.5, fontPx * 0.05) * (STYLE.outline > 0 ? 2.5 : 1);
   ctx.shadowColor = border;
-  ctx.shadowBlur = locked ? 18 : 8;
+  ctx.shadowBlur = (locked ? 18 : 8) * STYLE.glow;
   roundRect(ctx, plateX, plateY, plateW, plateH, pad * 0.4);
   ctx.fill();
   ctx.stroke();
   ctx.shadowBlur = 0;
 
-  // 逐字繪製：已打=霓虹、游標=琥珀、未打=暗色
+  // 逐字繪製：已打=高亮、游標=強調、未打=暗色。
+  // 以每字寬度累進 x，支援非等寬（襯線／卡通）字體；卡通主題加粗黑描邊。
   ctx.textAlign = "left";
+  const outlineW = STYLE.outline > 0 ? Math.max(2, fontPx * STYLE.outline) : 0;
+  let cx = left + jitter;
   for (let i = 0; i < w.text.length; i++) {
+    const ch = w.text[i];
     let color: string;
     if (i < w.charIndex) color = COLORS.neon;
     else if (locked && i === w.charIndex) color = COLORS.accent;
     else color = COLORS.dim;
-    ctx.fillStyle = color;
-    if (i < w.charIndex || (locked && i === w.charIndex)) {
-      ctx.shadowColor = color;
-      ctx.shadowBlur = 12;
-    } else {
+
+    const hot = i < w.charIndex || (locked && i === w.charIndex);
+    if (outlineW > 0) {
+      ctx.lineWidth = outlineW;
+      ctx.strokeStyle = STYLE.outlineColor;
+      ctx.lineJoin = "round";
+      ctx.miterLimit = 2;
       ctx.shadowBlur = 0;
+      ctx.strokeText(ch, cx, baseline);
     }
-    ctx.fillText(w.text[i], left + i * charW + jitter, baseline);
+    ctx.fillStyle = color;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = hot ? 12 * STYLE.glow : 0;
+    ctx.fillText(ch, cx, baseline);
+
+    cx += ctx.measureText(ch).width;
   }
+  ctx.shadowBlur = 0;
 
   ctx.restore();
 }

@@ -2,6 +2,7 @@
  * 螢幕空間粒子系統：擊碎時的火花爆發 + 衝擊環。
  * （單字本體向後逸散的放大特效由 sprites 依 deadAge 處理。）
  */
+import { COLORS, STYLE } from "../config.ts";
 import type { Particle } from "../types.ts";
 
 export class ParticleSystem {
@@ -22,7 +23,7 @@ export class ParticleSystem {
         life: 0,
         maxLife: 0.4 + Math.random() * 0.5,
         size: 1 + Math.random() * 3,
-        color: Math.random() < 0.3 ? "#ffffff" : color,
+        color: Math.random() < 0.3 ? COLORS.burstSpark : color,
       });
     }
   }
@@ -47,7 +48,8 @@ export class ParticleSystem {
   draw(ctx: CanvasRenderingContext2D): void {
     const arr = this.parts;
     ctx.save();
-    ctx.globalCompositeOperation = "lighter";
+    // 霓虹用 "lighter" 疊加；卡通／Claude 用一般混合避免發光感
+    if (STYLE.additiveParticles) ctx.globalCompositeOperation = "lighter";
     for (let i = 0; i < arr.length; i++) {
       const p = arr[i];
       const a = 1 - p.life / p.maxLife;
