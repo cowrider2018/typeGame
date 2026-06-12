@@ -42,6 +42,80 @@ function text(
   ctx.shadowBlur = 0;
 }
 
+/**
+ * 提示列：prefix + 高亮命令字 + suffix，整列置中。
+ * 命令字逐字依輸入進度上色（已打=neon、游標=accent、未打=prompt），
+ * 沿用遊戲內單字的描邊＋發光；prefix/suffix 維持原本閃爍，
+ * 命令字一旦有進度即恆亮，讓玩家看見正在拼出祕密命令。
+ */
+function commandHint(
+  ctx: CanvasRenderingContext2D,
+  prefix: string,
+  command: string,
+  suffix: string,
+  progress: number,
+  y: number,
+  px: number,
+  time: number,
+): void {
+  ctx.font = `${FONTS.weight} ${px}px ${FONTS.ui}`;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+  const outlineW = STYLE.outline > 0 ? Math.max(2, px * STYLE.outline) : 0;
+
+  // 整列寬度 → 置中起點
+  const cmdW = ctx.measureText(command).width;
+  const total = ctx.measureText(prefix).width + cmdW + ctx.measureText(suffix).width;
+  let cx = CENTER_X - total / 2;
+
+  const blinkOn = Math.floor(time * 2) % 2 === 0;
+
+  const glyph = (ch: string, color: string, glow: number): void => {
+    if (outlineW > 0) {
+      ctx.lineWidth = outlineW;
+      ctx.strokeStyle = STYLE.outlineColor;
+      ctx.lineJoin = "round";
+      ctx.miterLimit = 2;
+      ctx.shadowBlur = 0;
+      ctx.strokeText(ch, cx, y);
+    }
+    ctx.fillStyle = color;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = glow * STYLE.glow;
+    ctx.fillText(ch, cx, y);
+    ctx.shadowBlur = 0;
+    cx += ctx.measureText(ch).width;
+  };
+
+  // prefix（隨原本閃爍顯示）
+  if (blinkOn) glyph(prefix, COLORS.prompt, 14);
+  else cx += ctx.measureText(prefix).width;
+
+  // 命令字逐字：有進度即恆亮，否則隨閃爍
+  for (let i = 0; i < command.length; i++) {
+    if (!blinkOn && progress === 0) {
+      cx += ctx.measureText(command[i]).width;
+      continue;
+    }
+    let color: string;
+    let glow: number;
+    if (i < progress) {
+      color = COLORS.neon;
+      glow = 12;
+    } else if (i === progress && progress > 0) {
+      color = COLORS.accent;
+      glow = 12;
+    } else {
+      color = COLORS.prompt;
+      glow = blinkOn ? 14 : 0;
+    }
+    glyph(command[i], color, glow);
+  }
+
+  // suffix（隨原本閃爍顯示）
+  if (blinkOn) glyph(suffix, COLORS.prompt, 14);
+}
+
 /** 依主題疊層底色鋪滿畫面（亮主題會提亮、暗主題會壓暗）。 */
 function overlay(ctx: CanvasRenderingContext2D, alpha: number): void {
   const [r, g, b] = COLORS.overlayRGB;
@@ -125,6 +199,7 @@ export function drawTitle(
   ctx: CanvasRenderingContext2D,
   highScore: number,
   time: number,
+  cmdProgress: number,
 ): void {
   ctx.save();
   overlay(ctx, 0.45);
@@ -141,9 +216,7 @@ export function drawTitle(
   if (highScore > 0) {
     text(ctx, `BEST  ${highScore}`, CENTER_X, 600, 24, COLORS.accent, "center", 10);
   }
-  if (Math.floor(time * 2) % 2 === 0) {
-    text(ctx, "按 ENTER 開始 · 輸入 SETTING 設定", CENTER_X, 660, 26, COLORS.prompt, "center", 14);
-  }
+  commandHint(ctx, "按 ENTER 開始 · 輸入 ", "SETTING", " 設定", cmdProgress, 660, 26, time);
   ctx.restore();
 }
 
@@ -153,6 +226,7 @@ export function drawGameOver(
   highScore: number,
   isNewBest: boolean,
   time: number,
+  cmdProgress: number,
 ): void {
   ctx.save();
   overlay(ctx, 0.65);
@@ -171,9 +245,7 @@ export function drawGameOver(
     ],
     220,
   );
-  if (Math.floor(time * 2) % 2 === 0) {
-    text(ctx, "按 ENTER 重玩 · 輸入 SETTING 設定", CENTER_X, 620, 26, COLORS.prompt, "center", 14);
-  }
+  commandHint(ctx, "按 ENTER 重玩 · 輸入 ", "SETTING", " 設定", cmdProgress, 620, 26, time);
   ctx.restore();
 }
 

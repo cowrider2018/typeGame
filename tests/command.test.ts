@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { feedCommand } from "../src/systems/command.ts";
+import { commandProgress, feedCommand } from "../src/systems/command.ts";
 
 const CMDS = ["setting"];
 
@@ -48,5 +48,34 @@ describe("feedCommand", () => {
       matched = r.matched;
     }
     expect(matched).toBe("setting");
+  });
+});
+
+describe("commandProgress", () => {
+  it("空緩衝為 0", () => {
+    expect(commandProgress("", "setting")).toBe(0);
+  });
+
+  it("逐字累進對應前綴長度", () => {
+    expect(commandProgress("s", "setting")).toBe(1);
+    expect(commandProgress("se", "setting")).toBe(2);
+    expect(commandProgress("sett", "setting")).toBe(4);
+    expect(commandProgress("settin", "setting")).toBe(6);
+  });
+
+  it("滾動緩衝取尾端最長符合前綴", () => {
+    expect(commandProgress("xse", "setting")).toBe(2);
+  });
+
+  it("中斷後重新起拼可遞補", () => {
+    expect(commandProgress("settse", "setting")).toBe(2);
+  });
+
+  it("完全不符回 0", () => {
+    expect(commandProgress("abc", "setting")).toBe(0);
+  });
+
+  it("大小寫不敏感", () => {
+    expect(commandProgress("SE", "setting")).toBe(2);
   });
 });

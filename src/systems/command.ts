@@ -31,3 +31,17 @@ export function feedCommand(
   }
   return { buffer: next, matched: null };
 }
+
+/**
+ * 目前緩衝尾端已連續拼出的命令字前綴長度（0..command.length）。
+ * 取最大的 k 使緩衝以命令字前 k 個字母結尾；供畫面高亮輸入進度。
+ * 重新起拼會自然遞補（如 "settse" → 2），打錯中斷則回落。
+ */
+export function commandProgress(buffer: string, command: string): number {
+  const b = buffer.toLowerCase();
+  const c = command.toLowerCase();
+  for (let k = Math.min(b.length, c.length); k > 0; k--) {
+    if (b.endsWith(c.slice(0, k))) return k;
+  }
+  return 0;
+}

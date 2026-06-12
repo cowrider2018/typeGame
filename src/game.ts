@@ -28,7 +28,7 @@ import { ParticleSystem } from "./entities/particle.ts";
 import { Camera } from "./systems/camera.ts";
 import { currentSpeed, Spawner } from "./systems/spawner.ts";
 import { normalizeKey, processKey, refocus } from "./systems/typing.ts";
-import { feedCommand } from "./systems/command.ts";
+import { commandProgress, feedCommand } from "./systems/command.ts";
 import {
   drawDamageVignette,
   drawGameOver,
@@ -350,9 +350,16 @@ export class Game {
       });
     }
     if (this.state === GameState.TITLE) {
-      drawTitle(ctx, this.highScore, this.clock);
+      drawTitle(ctx, this.highScore, this.clock, commandProgress(this.cmdBuffer, COMMANDS[0]));
     } else if (this.state === GameState.GAMEOVER) {
-      drawGameOver(ctx, this.score, this.highScore, this.isNewBest, this.clock);
+      drawGameOver(
+        ctx,
+        this.score,
+        this.highScore,
+        this.isNewBest,
+        this.clock,
+        commandProgress(this.cmdBuffer, COMMANDS[0]),
+      );
     } else if (this.state === GameState.SETTINGS) {
       drawSettings(
         ctx,
