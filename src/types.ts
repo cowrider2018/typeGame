@@ -1,7 +1,7 @@
 export enum WordState {
   SPAWN = "SPAWN", // 剛生成、淡入中
-  ACTIVE = "ACTIVE", // 可被鎖定
-  LOCKED = "LOCKED", // 玩家正在輸入
+  ACTIVE = "ACTIVE", // 可被聚焦（首字未符合目前前綴）
+  LOCKED = "LOCKED", // 聚焦中：text 以目前已輸入前綴開頭（可同時多個）
   DESTROYED = "DESTROYED", // 擊碎逸散動畫中
   MISS = "MISS", // 越過玩家、即將移除
 }
@@ -17,6 +17,7 @@ export interface WordEntity {
   spawnAge: number; // 自生成起的秒數（淡入用）
   errorFlash: number; // 打錯時的紅閃殘量（秒）
   deadAge: number; // 進入 DESTROYED/MISS 後的秒數
+  bubbleSeed: number; // 0..1 固定亂數，決定對話框朝車外緣＋上方偏移的不規則量
 }
 
 export interface Particle {

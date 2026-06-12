@@ -56,9 +56,9 @@ describe("pickWord", () => {
     expect(w.length).toBeGreaterThan(0);
   });
 
-  it("盡量避開被排除的首字母", () => {
+  it("盡量避開場上已存在的完整單字（允許同首字母）", () => {
     const rng = () => 0; // 固定挑 tier0 第一個可用字
-    const w = pickWord(0, new Set(["g"]), rng);
-    expect(w[0]).not.toBe("g");
+    const w = pickWord(0, new Set(["go"]), rng);
+    expect(w).not.toBe("go");
   });
 });

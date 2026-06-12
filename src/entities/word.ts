@@ -19,6 +19,7 @@ export function createWord(
     spawnAge: 0,
     errorFlash: 0,
     deadAge: 0,
+    bubbleSeed: Math.random(),
   };
 }
 

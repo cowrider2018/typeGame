@@ -7,6 +7,7 @@ import {
   applyTheme,
   COLORS,
   currentThemeId,
+  ERROR_STUN,
   HEIGHT,
   MAX_HP,
   SCORE_PER_CHAR,
@@ -26,7 +27,7 @@ import { drawWords } from "./engine/sprites.ts";
 import { ParticleSystem } from "./entities/particle.ts";
 import { Camera } from "./systems/camera.ts";
 import { currentSpeed, Spawner } from "./systems/spawner.ts";
-import { normalizeKey, processKey } from "./systems/typing.ts";
+import { normalizeKey, processKey, refocus } from "./systems/typing.ts";
 import { feedCommand } from "./systems/command.ts";
 import {
   drawDamageVignette,
@@ -63,7 +64,7 @@ export class Game {
   private score = 0;
   private combo = 0;
   private hp = MAX_HP;
-  private lockedId: number | null = null;
+  private prefix = ""; // 目前已輸入前綴；所有 text 以此開頭的單字同時聚焦
 
   private elapsed = 0; // 本局存活時間
   private travel = 0; // 累積前進距離（跨局連續以維持背景動態）
@@ -111,7 +112,7 @@ export class Game {
     this.score = 0;
     this.combo = 0;
     this.hp = MAX_HP;
-    this.lockedId = null;
+    this.prefix = "";
     this.elapsed = 0;
     this.stun = 0;
     this.damageFlash = 0;
@@ -125,7 +126,7 @@ export class Game {
       this.isNewBest = true;
       localStorage.setItem(HS_KEY, String(this.highScore));
     }
-    this.lockedId = null;
+    this.prefix = "";
     this.state = GameState.GAMEOVER;
   }
 
@@ -210,19 +211,16 @@ export class Game {
     this.state = this.settingReturn;
   }
 
-  /** PLAYING：首字鎖定打字。 */
+  /** PLAYING：前綴多重聚焦打字。 */
   private handlePlayKey(e: KeyboardEvent): void {
     const key = normalizeKey(e.key);
     if (key === null) return;
     if (this.stun > 0) return;
 
-    const r = processKey(this.words, this.lockedId, key);
-    this.lockedId = r.lockedId;
+    const r = processKey(this.words, this.prefix, key);
+    this.prefix = r.prefix;
     switch (r.kind) {
-      case "none":
-        break;
-      case "lock":
-      case "progress":
+      case "focus":
         this.sfx.typeHit(this.combo);
         break;
       case "destroy": {
@@ -234,10 +232,14 @@ export class Game {
         break;
       }
       case "error":
+        // 場上無字符合：保留聚焦並讓其短暫紅閃示意，不解除前綴。
         this.stun = 0.15;
         this.combo = 0;
         this.camera.addTrauma(0.12);
         this.sfx.error();
+        for (const w of this.words) {
+          if (w.state === WordState.LOCKED) w.errorFlash = ERROR_STUN;
+        }
         break;
     }
   }
@@ -297,6 +299,9 @@ export class Game {
       return true;
     });
 
+    // 由前綴重算聚焦：納入剛 ACTIVE 的新字、清掉已無符合者的殘留前綴。
+    this.prefix = refocus(this.words, this.prefix);
+
     if (this.hp <= 0) this.gameOver();
   }
 
@@ -308,7 +313,7 @@ export class Game {
     this.damageFlash = 1;
     this.camera.addTrauma(0.7);
     this.sfx.damage();
-    if (this.lockedId === w.id) this.lockedId = null;
+    // 漏掉的字可能正聚焦中；殘留前綴由下一次 refocus 自動清理。
   }
 
   // ── 渲染 ──

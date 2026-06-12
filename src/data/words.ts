@@ -41,12 +41,12 @@ function tierWeights(difficulty: number): number[] {
 }
 
 /**
- * 依難度挑一個單字。盡量避開 `excludeFirstLetters`（已在場 ACTIVE 字的首字母）
- * 以降低首字鎖定的歧義；若同 tier 內找不到合適者則退回任意字。
+ * 依難度挑一個單字。盡量避開 `excludeTexts`（已在場的完整單字文字）以免完全
+ * 重複造成前綴收斂歧義；允許同首字母並存。若同 tier 內無合適者則退回任意字。
  */
 export function pickWord(
   difficulty: number,
-  excludeFirstLetters: Set<string>,
+  excludeTexts: Set<string>,
   rng: () => number = Math.random,
 ): string {
   const weights = tierWeights(difficulty);
@@ -61,7 +61,7 @@ export function pickWord(
     }
   }
   const pool = WORD_TIERS[tier];
-  const candidates = pool.filter((w) => !excludeFirstLetters.has(w[0]));
+  const candidates = pool.filter((w) => !excludeTexts.has(w));
   const list = candidates.length > 0 ? candidates : pool;
   return list[Math.floor(rng() * list.length)];
 }

@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { createWord } from "../src/entities/word.ts";
-import { normalizeKey, processKey, selectTarget } from "../src/systems/typing.ts";
+import {
+  matching,
+  normalizeKey,
+  processKey,
+  refocus,
+} from "../src/systems/typing.ts";
 import { WordState, type WordEntity } from "../src/types.ts";
 
 function active(text: string, z: number): WordEntity {
@@ -21,71 +26,107 @@ describe("normalizeKey", () => {
   });
 });
 
-describe("selectTarget", () => {
-  it("挑首字母符合且 z3d 最小（最近）者", () => {
-    const words = [active("cat", 30), active("car", 8), active("dog", 5)];
-    expect(selectTarget(words, "c")?.text).toBe("car");
+describe("matching", () => {
+  it("回傳所有以前綴開頭且可聚焦的單字", () => {
+    const words = [active("car", 30), active("cat", 10), active("dog", 5)];
+    expect(matching(words, "c").map((w) => w.text).sort()).toEqual([
+      "car",
+      "cat",
+    ]);
   });
-  it("忽略非 ACTIVE 的單字", () => {
-    const w = active("cat", 5);
-    w.state = WordState.SPAWN;
-    expect(selectTarget([w], "c")).toBeNull();
+  it("空前綴回傳空陣列；忽略非 ACTIVE/LOCKED", () => {
+    const spawn = active("cat", 5);
+    spawn.state = WordState.SPAWN;
+    expect(matching([spawn], "c")).toEqual([]);
+    expect(matching([active("cat", 5)], "")).toEqual([]);
   });
-  it("無符合回傳 null", () => {
-    expect(selectTarget([active("dog", 5)], "z")).toBeNull();
+});
+
+describe("refocus", () => {
+  it("符合前綴者 LOCKED 並設 charIndex，其餘 ACTIVE 歸零", () => {
+    const words = [active("cobra", 30), active("cat", 10), active("dog", 5)];
+    const p = refocus(words, "ca");
+    expect(p).toBe("ca");
+    expect(words[1].state).toBe(WordState.LOCKED); // cat
+    expect(words[1].charIndex).toBe(2);
+    expect(words[0].state).toBe(WordState.ACTIVE); // cobra
+    expect(words[0].charIndex).toBe(0);
+    expect(words[2].state).toBe(WordState.ACTIVE); // dog
+  });
+
+  it("無人符合前綴時清空前綴", () => {
+    const w = active("dog", 5);
+    w.state = WordState.MISS;
+    expect(refocus([w], "d")).toBe("");
   });
 });
 
 describe("processKey", () => {
-  it("無鎖定時鎖定最近目標並消耗首字", () => {
-    const words = [active("neon", 40), active("nitro", 10)];
-    const r = processKey(words, null, "n");
-    expect(r.kind).toBe("lock");
-    if (r.kind === "lock") {
-      expect(r.word.text).toBe("nitro");
-      expect(r.word.state).toBe(WordState.LOCKED);
-      expect(r.word.charIndex).toBe(1);
-      expect(r.lockedId).toBe(r.word.id);
-    }
+  it("首字母聚焦所有同首字母單字", () => {
+    const words = [active("car", 30), active("cat", 10), active("dog", 5)];
+    const r = processKey(words, "", "c");
+    expect(r.kind).toBe("focus");
+    expect(r.prefix).toBe("c");
+    refocus(words, r.prefix);
+    expect(words[0].state).toBe(WordState.LOCKED);
+    expect(words[1].state).toBe(WordState.LOCKED);
+    expect(words[2].state).toBe(WordState.ACTIVE);
   });
 
-  it("鎖定後正確字元推進進度", () => {
+  it("第二字母收斂聚焦集合", () => {
+    const words = [active("cobra", 30), active("cat", 10)];
+    refocus(words, "c"); // 兩者皆聚焦
+    const r = processKey(words, "c", "a");
+    expect(r.prefix).toBe("ca");
+    refocus(words, r.prefix);
+    expect(words[0].state).toBe(WordState.ACTIVE); // cobra 退出
+    expect(words[1].state).toBe(WordState.LOCKED); // cat 維持
+  });
+
+  it("打完整字擊碎並清空前綴", () => {
     const w = active("go", 10);
-    const lock = processKey([w], null, "g");
-    const r = processKey([w], lock.lockedId, "o");
+    processKey([w], "", "g");
+    const r = processKey([w], "g", "o");
     expect(r.kind).toBe("destroy");
     expect(w.state).toBe(WordState.DESTROYED);
-    expect(r.lockedId).toBeNull();
+    expect(r.prefix).toBe("");
   });
 
   it("單字母直接擊碎", () => {
     const w = active("x", 10);
-    const r = processKey([w], null, "x");
+    const r = processKey([w], "", "x");
     expect(r.kind).toBe("destroy");
     expect(w.state).toBe(WordState.DESTROYED);
   });
 
-  it("打錯字元維持鎖定並設定 errorFlash", () => {
-    const w = active("dash", 10);
-    const lock = processKey([w], null, "d");
-    const r = processKey([w], lock.lockedId, "z");
+  it("延長不到但可作新字首時重錨、不算錯誤", () => {
+    const words = [active("car", 10), active("dog", 8)];
+    refocus(words, "ca"); // 聚焦 car
+    const r = processKey(words, "ca", "d");
+    expect(r.kind).toBe("focus");
+    expect(r.prefix).toBe("d");
+    refocus(words, r.prefix);
+    expect(words[0].state).toBe(WordState.ACTIVE); // car 退出
+    expect(words[1].state).toBe(WordState.LOCKED); // dog 聚焦
+  });
+
+  it("場上無字符合該鍵才算錯誤並保留前綴", () => {
+    const words = [active("car", 10)];
+    const r = processKey(words, "ca", "z");
     expect(r.kind).toBe("error");
-    expect(w.state).toBe(WordState.LOCKED);
-    expect(w.charIndex).toBe(1);
-    expect(w.errorFlash).toBeGreaterThan(0);
-    expect(r.lockedId).toBe(w.id);
+    expect(r.prefix).toBe("ca"); // 保留先前聚焦
   });
 
-  it("無鎖定且無符合回傳 none", () => {
-    const r = processKey([active("dog", 5)], null, "q");
-    expect(r.kind).toBe("none");
-    expect(r.lockedId).toBeNull();
-  });
-
-  it("鎖定目標消失（被 MISS）則退回無鎖定重新搜尋", () => {
-    const w = active("dog", 5);
-    w.state = WordState.MISS;
-    const r = processKey([w], w.id, "d");
-    expect(r.kind).toBe("none");
+  it("go/gold 並存：打 g,o 擊碎 go 而 gold 仍聚焦於 charIndex 2", () => {
+    const words = [active("go", 10), active("gold", 20)];
+    processKey(words, "", "g");
+    const r = processKey(words, "g", "o");
+    expect(r.kind).toBe("destroy");
+    if (r.kind === "destroy") expect(r.word.text).toBe("go");
+    expect(r.prefix).toBe("go"); // gold 仍以 go 開頭
+    refocus(words, r.prefix);
+    expect(words[0].state).toBe(WordState.DESTROYED);
+    expect(words[1].state).toBe(WordState.LOCKED);
+    expect(words[1].charIndex).toBe(2);
   });
 });

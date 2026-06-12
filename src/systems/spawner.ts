@@ -1,6 +1,6 @@
 /**
- * 障礙物生成器：依難度調整生成間隔、選字（避免同首字母並存），
- * 並把單字放在路面範圍內的隨機橫向位置。
+ * 障礙物生成器：依難度調整生成間隔、選字（允許同首字母並存以支援前綴收斂，
+ * 僅避免完全相同的文字），並把單字放在路面範圍內的隨機橫向位置。
  */
 import {
   MAX_CONCURRENT,
@@ -50,7 +50,7 @@ export class Spawner {
     if (alive.length >= MAX_CONCURRENT) return;
 
     const used = new Set<string>();
-    for (const w of alive) used.add(w.text[0]);
+    for (const w of alive) used.add(w.text);
 
     const text = pickWord(difficulty, used);
     const lane = (Math.random() * 2 - 1) * ROAD_HALF * 0.72;
