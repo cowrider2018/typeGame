@@ -7,6 +7,9 @@ import type { RGB } from "./config.ts";
 
 export type ThemeId = "neon" | "claude" | "cartoon";
 
+/** 車輛剪影款式。每個主題在 ThemeStyle.cars 列出可出現的車款池。 */
+export type CarModelId = "sports" | "hatch" | "suv";
+
 /** 配色：含舊有 17 鍵 + 原本散落寫死的色。 */
 export interface ThemeColors {
   // 文字／強調
@@ -56,6 +59,7 @@ export interface ThemeStyle {
   additiveParticles: boolean; // 粒子是否用 "lighter" 疊加（霓虹感）
   skyMode: "synth" | "flat" | "cartoon"; // synth=OutRun 掃描線太陽；flat=素色天空；cartoon=山丘/雲/星光裝飾
   floorGrid: boolean; // 路面外是否畫棋盤格（false=純色地面）
+  cars: CarModelId[]; // 本主題路上可出現的車款池（每台車依 bubbleSeed 在池中選一款）
 }
 
 export interface Theme {
@@ -101,7 +105,7 @@ const neon: Theme = {
     prompt: "#ffffff",
   },
   fonts: { ui: '"Courier New", monospace', word: '"Courier New", monospace', weight: 700 },
-  style: { glow: 1, outline: 0, outlineColor: "#000000", additiveParticles: true, skyMode: "synth", floorGrid: true },
+  style: { glow: 1, outline: 0, outlineColor: "#000000", additiveParticles: true, skyMode: "synth", floorGrid: true, cars: ["sports", "suv"] },
 };
 
 /** Claude：Anthropic Serif + 赤陶／米色／黑白。亮底、襯線、近乎無發光。 */
@@ -139,7 +143,7 @@ const claude: Theme = {
     prompt: "#1a1a18",
   },
   fonts: { ui: '"Anthropic Serif", Georgia, serif', word: '"Anthropic Serif", Georgia, serif', weight: 300 },
-  style: { glow: 0.25, outline: 0, outlineColor: "#1a1a18", additiveParticles: false, skyMode: "flat", floorGrid: false },
+  style: { glow: 0.25, outline: 0, outlineColor: "#1a1a18", additiveParticles: false, skyMode: "flat", floorGrid: false, cars: ["sports", "hatch"] },
 };
 
 /**
@@ -185,7 +189,7 @@ const cartoon: Theme = {
     word: '"Comic Sans MS", "Comic Neue", "Baloo 2", cursive',
     weight: 700,
   },
-  style: { glow: 0, outline: 0.1, outlineColor: "#752d52", additiveParticles: false, skyMode: "cartoon", floorGrid: true },
+  style: { glow: 0, outline: 0.1, outlineColor: "#752d52", additiveParticles: false, skyMode: "cartoon", floorGrid: true, cars: ["hatch", "suv"] },
 };
 
 export const THEMES: Record<ThemeId, Theme> = { neon, claude, cartoon };

@@ -5,6 +5,7 @@
  * 對話框朝畫面外緣＋上方偏移（沿用 bubbleSeed 製造不規則），不落在車下方。
  */
 import { CENTER_X, COLORS, FONTS, STYLE, WIDTH } from "../config.ts";
+import type { CarModelId } from "../themes.ts";
 import { WordState, type WordEntity } from "../types.ts";
 import { clamp, fontPxForScale, projectSprite } from "./projection.ts";
 
@@ -83,56 +84,173 @@ export function drawWords(
   for (const v of vizzes) drawBubble(ctx, v, time); // Pass 2：對話框疊於最上
 }
 
-/** 簡易可辨識車：圓角車身＋車窗＋兩輪＋頭燈，色取自當前主題。 */
+/** 每款車的剪影比例（x 比例×carW、y 比例×可用車身高）。 */
+interface CarSpec {
+  bumperHalf: number; // 底部（最寬）半寬
+  bodyHalf: number; // 車身側半寬
+  roofHalf: number; // 車頂半寬
+  shoulder: number; // 肩線高度（0=底 1=頂）：greenhouse 起點
+  roofRound: number; // 車頂圓角（×Hb）
+  pillar: number; // A 柱外傾控制點水平偏移（×carW）
+  wheelR: number; // 輪半徑（×carH）
+  track: number; // 輪距半（×carW）
+  glassInset: number; // 玻璃水平內縮（×carW）
+  roofRack: boolean; // 車頂行李架（suv）
+}
+
+const CAR_SPECS: Record<CarModelId, CarSpec> = {
+  // 流線跑車：低寬、A 柱大斜、弧形低車頂、小寬輪
+  sports: { bumperHalf: 0.5, bodyHalf: 0.47, roofHalf: 0.27, shoulder: 0.4, roofRound: 0.42, pillar: 0.16, wheelR: 0.15, track: 0.34, glassInset: 0.05, roofRack: false },
+  // 圓潤掀背：高圓車艙、短車頭、大圓角
+  hatch: { bumperHalf: 0.45, bodyHalf: 0.43, roofHalf: 0.4, shoulder: 0.34, roofRound: 0.4, pillar: 0.06, wheelR: 0.18, track: 0.31, glassInset: 0.06, roofRack: false },
+  // 粗壯越野：方中帶圓、近直立 A 柱、大輪、行李架
+  suv: { bumperHalf: 0.48, bodyHalf: 0.46, roofHalf: 0.45, shoulder: 0.4, roofRound: 0.18, pillar: 0.03, wheelR: 0.22, track: 0.33, glassInset: 0.07, roofRack: true },
+};
+
+/** 依固定亂數在當前主題的車款池中選一款（遊玩中主題固定，故穩定）。 */
+function pickModel(seed: number): CarModelId {
+  const pool = STYLE.cars;
+  if (pool.length === 0) return "hatch";
+  return pool[Math.min(pool.length - 1, Math.floor(seed * pool.length))];
+}
+
+/** 車身正向剪影：連續多段路徑（非疊方塊），車底貼 yBot、車頂貼 yTop。 */
+function carBodyPath(
+  cx: number,
+  carY: number,
+  W: number,
+  H: number,
+  spec: CarSpec,
+): { path: Path2D; yBot: number; yTop: number; yShoulder: number } {
+  const wheelR = H * spec.wheelR;
+  const yBot = carY - wheelR * 0.6; // 車身下緣（輪子在其下方外露）
+  const yTop = carY - H;
+  const Hb = yBot - yTop;
+  const yShoulder = yBot - Hb * spec.shoulder;
+  const bumper = W * spec.bumperHalf;
+  const body = W * spec.bodyHalf;
+  const roof = W * spec.roofHalf;
+  const rr = Hb * spec.roofRound;
+  const pil = W * spec.pillar;
+
+  const p = new Path2D();
+  p.moveTo(cx - bumper, yBot);
+  p.lineTo(cx - body, yShoulder); // 左身上行至肩
+  p.quadraticCurveTo(cx - roof - pil, yShoulder, cx - roof, yTop + rr); // 左 A 柱
+  p.quadraticCurveTo(cx - roof, yTop, cx - roof + rr, yTop); // 左車頂角
+  p.lineTo(cx + roof - rr, yTop); // 車頂頂線
+  p.quadraticCurveTo(cx + roof, yTop, cx + roof, yTop + rr); // 右車頂角
+  p.quadraticCurveTo(cx + roof + pil, yShoulder, cx + body, yShoulder); // 右 A 柱
+  p.lineTo(cx + bumper, yBot); // 右身下行
+  p.closePath(); // 底邊
+  return { path: p, yBot, yTop, yShoulder };
+}
+
+/** 擋風玻璃：依 A 柱斜度的梯形（下寬上窄），內縮於車頂。 */
+function glassPath(
+  cx: number,
+  W: number,
+  spec: CarSpec,
+  yTop: number,
+  yShoulder: number,
+): Path2D {
+  const Hb = yShoulder - yTop;
+  const roof = W * spec.roofHalf;
+  const inset = W * spec.glassInset;
+  const gTop = yTop + Hb * 0.22;
+  const gBot = yShoulder - Hb * 0.12;
+  const topHalf = roof - inset;
+  const botHalf = topHalf + W * spec.pillar * 0.6;
+  const r = Math.max(1, Hb * 0.16);
+
+  const g = new Path2D();
+  g.moveTo(cx - topHalf + r, gTop);
+  g.lineTo(cx + topHalf - r, gTop);
+  g.quadraticCurveTo(cx + topHalf, gTop, cx + botHalf, gBot);
+  g.lineTo(cx - botHalf, gBot);
+  g.quadraticCurveTo(cx - topHalf, gTop, cx - topHalf + r, gTop);
+  g.closePath();
+  return g;
+}
+
+/** 輪胎（含淺色輪轂），下緣貼地面 carY。 */
+function drawTire(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  carY: number,
+  r: number,
+): void {
+  const cy = carY - r;
+  ctx.fillStyle = "rgba(0,0,0,0.6)";
+  ctx.beginPath();
+  ctx.arc(x, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,0.16)";
+  ctx.beginPath();
+  ctx.arc(x, cy, r * 0.45, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/** 精緻多段剪影車：依主題車款池選款，輪→車身→陰影→玻璃→頭燈分層繪製。 */
 function drawCar(ctx: CanvasRenderingContext2D, v: Viz): void {
   const { carX, carY, carW, carH, alpha, focused, errored } = v;
-  const left = carX - carW / 2;
-  const top = carY - carH;
-  const bodyH = carH * 0.82;
-  const r = carH * 0.22;
+  const spec = CAR_SPECS[pickModel(v.w.bubbleSeed)];
   const stroke = errored ? COLORS.danger : focused ? COLORS.locked : COLORS.dim;
+  const wheelR = carH * spec.wheelR;
 
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.lineJoin = "round";
 
-  // 輪子（深色，從車底露出）
-  const rw = carW * 0.22;
-  const rh = carH * 0.3;
-  const wy = carY - rh * 0.55;
-  ctx.fillStyle = "rgba(0,0,0,0.55)";
-  roundRect(ctx, carX - carW * 0.4, wy, rw, rh, rh * 0.4);
-  ctx.fill();
-  roundRect(ctx, carX + carW * 0.4 - rw, wy, rw, rh, rh * 0.4);
-  ctx.fill();
+  // 輪子（先畫，車身蓋住中段、只露下緣）
+  drawTire(ctx, carX - carW * spec.track, carY, wheelR);
+  drawTire(ctx, carX + carW * spec.track, carY, wheelR);
 
-  // 車身
+  // 車身剪影
+  const { path, yBot, yTop, yShoulder } = carBodyPath(
+    carX,
+    carY,
+    carW,
+    carH,
+    spec,
+  );
   ctx.fillStyle = COLORS.dim;
   ctx.strokeStyle = STYLE.outline > 0 ? STYLE.outlineColor : stroke;
   ctx.lineWidth =
     STYLE.outline > 0 ? Math.max(2, carH * 0.06) : Math.max(1.5, carH * 0.05);
   ctx.shadowColor = stroke;
   ctx.shadowBlur = (focused ? 14 : 0) * STYLE.glow;
-  roundRect(ctx, left, top, carW, bodyH, r);
-  ctx.fill();
-  ctx.stroke();
+  ctx.fill(path);
+  ctx.stroke(path);
   ctx.shadowBlur = 0;
 
-  // 車窗
-  const winW = carW * 0.62;
-  const winH = bodyH * 0.42;
+  // 底部微暗（立體感），剪裁在車身內
+  ctx.save();
+  ctx.clip(path);
+  ctx.fillStyle = "rgba(0,0,0,0.18)";
+  ctx.fillRect(carX - carW / 2, yBot - carH * 0.16, carW, carH * 0.16);
+  ctx.restore();
+
+  // 車頂行李架（suv）
+  if (spec.roofRack) {
+    const roof = carW * spec.roofHalf;
+    ctx.fillStyle = stroke;
+    roundRect(ctx, carX - roof * 0.82, yTop - carH * 0.05, roof * 1.64, carH * 0.045, carH * 0.02);
+    ctx.fill();
+  }
+
+  // 擋風玻璃
   ctx.fillStyle = COLORS.plateBg;
-  roundRect(ctx, carX - winW / 2, top + bodyH * 0.16, winW, winH, r * 0.6);
-  ctx.fill();
+  ctx.fill(glassPath(carX, carW, spec, yTop, yShoulder));
 
   // 頭燈
-  const lw = carW * 0.16;
-  const lh = bodyH * 0.18;
-  const ly = top + bodyH - lh * 1.2;
+  const lw = carW * 0.15;
+  const lh = carH * 0.1;
+  const ly = yBot - lh * 1.5;
   ctx.fillStyle = COLORS.accent;
-  roundRect(ctx, carX - carW * 0.34, ly, lw, lh, lh * 0.4);
+  roundRect(ctx, carX - carW * 0.3 - lw / 2, ly, lw, lh, lh * 0.4);
   ctx.fill();
-  roundRect(ctx, carX + carW * 0.34 - lw, ly, lw, lh, lh * 0.4);
+  roundRect(ctx, carX + carW * 0.3 - lw / 2, ly, lw, lh, lh * 0.4);
   ctx.fill();
 
   ctx.restore();

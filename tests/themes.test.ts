@@ -47,4 +47,13 @@ describe("applyTheme", () => {
   it("THEME_ORDER 涵蓋全部已定義主題", () => {
     expect([...THEME_ORDER].sort()).toEqual(Object.keys(THEMES).sort());
   });
+
+  it("每個主題都定義 2+ 個合法車款", () => {
+    const valid = new Set(["sports", "hatch", "suv"]);
+    for (const id of THEME_ORDER) {
+      const cars = THEMES[id].style.cars;
+      expect(cars.length).toBeGreaterThanOrEqual(2);
+      for (const c of cars) expect(valid.has(c)).toBe(true);
+    }
+  });
 });
